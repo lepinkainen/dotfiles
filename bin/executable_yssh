@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# SSH using only the resident FIDO2 key stored on a YubiKey.
+# On first use the key handle is downloaded with `ssh-keygen -K` (PIN + touch)
+# and cached; later runs reuse the cached handle.
+#
+# Usage:
+#   yssh [ssh args...]        e.g. yssh user@host, yssh -p 2222 host cmd
+#   yssh --refresh [args...]  re-download the key handle (e.g. new YubiKey)
+#
+# Env:
+#   YSSH_KEY       cache path (default ~/.ssh/id_yubikey_sk)
+#   YSSH_KEY_NAME  substring to pick a key when the YubiKey holds several
+set -euo pipefail
+
+KEY="${YSSH_KEY:-$HOME/.ssh/id_yubikey_sk}"
+
+usage() {
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+fetch_key() {
+  local tmp
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" EXIT
+
+  echo "Fetching resident key from YubiKey (PIN and touch may be required)..." >&2
+  (cd "$tmp" && ssh-keygen -K)
+
+  local keys=() f
+  shopt -s nullglob
+  for f in "$tmp"/id_*_sk_rk*; do
+    [[ "$f" == *.pub ]] || keys+=("$f")
+  done
+  shopt -u nullglob
+
+  if [[ -n "${YSSH_KEY_NAME:-}" && ${#keys[@]} -gt 1 ]]; then
+    local matched=()
+    for f in "${keys[@]}"; do
+      [[ "$(basename "$f")" == *"$YSSH_KEY_NAME"* ]] && matched+=("$f")
+    done
+    keys=(${matched[@]+"${matched[@]}"})
+  fi
+
+  if [[ ${#keys[@]} -eq 0 ]]; then
+    echo "yssh: no matching resident keys found on YubiKey" >&2
+    exit 1
+  fi
+  if [[ ${#keys[@]} -gt 1 ]]; then
+    echo "yssh: multiple resident keys found; set YSSH_KEY_NAME to choose one:" >&2
+    for f in "${keys[@]}"; do echo "  $(basename "$f")" >&2; done
+    exit 1
+  fi
+
+  mkdir -p "$(dirname "$KEY")"
+  chmod 700 "$(dirname "$KEY")"
+  mv "${keys[0]}" "$KEY"
+  mv "${keys[0]}.pub" "$KEY.pub"
+  chmod 600 "$KEY"
+  chmod 644 "$KEY.pub"
+  echo "Saved YubiKey key handle to $KEY" >&2
+
+  rm -rf "$tmp"
+  trap - EXIT
+}
+
+refresh=0
+if [[ "${1:-}" == "--refresh" ]]; then
+  refresh=1
+  shift
+fi
+
+if [[ $refresh -eq 0 && $# -eq 0 ]] || [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 1
+fi
+
+if [[ $refresh -eq 1 ]]; then
+  rm -f "$KEY" "$KEY.pub"
+fi
+
+if [[ ! -f "$KEY" ]]; then
+  fetch_key
+fi
+
+[[ $# -eq 0 ]] && exit 0
+
+exec ssh -i "$KEY" \
+  -o IdentitiesOnly=yes \
+  -o IdentityAgent=none \
+  "$@"
