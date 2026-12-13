@@ -1,0 +1,77 @@
+# Tasks for a container app on warmachine. Merge into the project's Taskfile.yml.
+# Proven in ~/projects/shelfwatch. Placeholders: __APP__, __BASE_COMPOSE__ (the project's
+# compose file, e.g. docker-compose.yml), __CONTAINER_HEALTH_PATH__, __DB__, __MAIN_TABLE__,
+# __FILES_DIR__. db:push / db:pull and lan:secrets follow taskfile-native.yml, with these
+# differences (shown below): stop/start the container instead of a unit, and write .env.
+
+# LAN_DOMAIN (private) comes from the project's gitignored .env.
+dotenv: ['.env']
+
+vars:
+  LAN_HOST: warmachine
+  LAN_URL: __APP__.{{.LAN_DOMAIN}}
+  LAN_COMPOSE: docker compose -f __BASE_COMPOSE__ -f deploy/warmachine/compose.lan.yaml -p __APP__
+
+tasks:
+  # Ships the committed HEAD (the working tree often holds unfinished work); data stays put.
+  lan:deploy:
+    desc: Build and start the committed HEAD as a container on warmachine (code only, never data)
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    cmds:
+      - |
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          echo "note: uncommitted changes are not deployed (deploying $(git rev-parse --short HEAD))"
+        fi
+      - ssh {{.LAN_HOST}} 'sudo install -d -o deploy -g deploy /srv/apps/__APP__ /srv/data/__APP__'
+      # Replace the source tree with HEAD, keeping the secrets file; recreate the deploy dir
+      # that rsync fills next (it may not be committed yet).
+      - git archive HEAD | ssh {{.LAN_HOST}} 'cd /srv/apps/__APP__ && find . -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} + && tar -x && mkdir -p deploy/warmachine'
+      - rsync -a deploy/warmachine/ {{.LAN_HOST}}:/srv/apps/__APP__/deploy/warmachine/
+      - |
+        ssh {{.LAN_HOST}} 'set -e
+          cd /srv/apps/__APP__
+          {{.LAN_COMPOSE}} up -d --build --remove-orphans
+          install -m 644 deploy/warmachine/__APP__.caddy /srv/caddy/sites/__APP__.caddy
+          docker exec caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1
+          docker exec caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null
+          docker image prune -f >/dev/null'
+      - task: lan:check
+
+  lan:check:
+    desc: Check that __APP__ answers on warmachine through Caddy
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    cmds:
+      # Longer wait than native: the container may still be starting (Caddy returns 502 meanwhile).
+      - |
+        for i in $(seq 1 30); do
+          curl -fsS -o /dev/null http://{{.LAN_URL}}__CONTAINER_HEALTH_PATH__ && { echo "up at http://{{.LAN_URL}}/"; exit 0; }
+          sleep 2
+        done
+        echo "__APP__ is not answering; see task lan:logs" >&2; exit 1
+
+  lan:secrets:
+    desc: Copy the API keys to warmachine and recreate the container
+    cmds:
+      # Same key gathering and checks as taskfile-native.yml (op.env or .envrc), then:
+      - |
+        set -euo pipefail
+        keys=$(bash -c 'set -a; . ./.envrc; printf "__KEY_A__=%s\n" "${__KEY_A__:-}"')
+        printf '%s\n' "$keys" | grep -qE '^__KEY_A__=.' || { echo "__KEY_A__ must be set" >&2; exit 1; }
+        printf '%s\n' "$keys" | ssh {{.LAN_HOST}} 'set -e; umask 077; cat > /srv/apps/__APP__/.env
+          cd /srv/apps/__APP__ && {{.LAN_COMPOSE}} up -d --force-recreate 2>&1 | tail -1
+          echo "keys installed: $(cut -d= -f1 .env | tr "\n" " ")"'
+
+  lan:logs:
+    desc: Follow the container log on warmachine
+    cmds:
+      - ssh -t {{.LAN_HOST}} 'docker logs -f --tail 50 __APP__'
+
+  # db:push: as in taskfile-native.yml, but stop and restart the container only if it was running:
+  #   was_running=$(ssh {{.LAN_HOST}} 'docker inspect -f "{{"{{"}}.State.Running{{"}}"}}" __APP__ 2>/dev/null || echo false')
+  #   ssh {{.LAN_HOST}} 'docker stop __APP__ >/dev/null 2>&1 || true'
+  #   [ "$was_running" = true ] && trap "ssh {{.LAN_HOST}} 'docker start __APP__ >/dev/null'" EXIT
+  # db:pull: identical to taskfile-native.yml.

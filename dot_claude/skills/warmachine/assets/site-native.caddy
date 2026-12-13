@@ -1,0 +1,3 @@
+http://__APP__.{$LAN_DOMAIN}, http://__APP__.192-168-1-134.sslip.io {
+	reverse_proxy host.docker.internal:__PORT__
+}

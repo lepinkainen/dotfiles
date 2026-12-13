@@ -1,0 +1,8 @@
+# Files rsynced to /srv/sites/__APP__/ (mounted read-only into Caddy).
+http://__APP__.{$LAN_DOMAIN}, http://__APP__.192-168-1-134.sslip.io {
+	root * /srv/sites/__APP__
+	encode zstd gzip
+	# SPA fallback; remove for multi-page sites.
+	try_files {path} /index.html
+	file_server
+}

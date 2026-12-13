@@ -1,0 +1,37 @@
+# Tasks for a static site on warmachine (no process; Caddy serves the files).
+# Placeholders: __APP__, __BUILD_TASK__ (e.g. `npm run build`), __DIST__ (e.g. dist).
+# Vite: if the site is served at the domain root, the default `base: '/'` is right.
+
+# LAN_DOMAIN (private) comes from the project's gitignored .env.
+dotenv: ['.env']
+
+vars:
+  LAN_HOST: warmachine
+  LAN_URL: __APP__.{{.LAN_DOMAIN}}
+
+tasks:
+  lan:deploy:
+    desc: Build the site and publish it on warmachine
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    deps: [__BUILD_TASK__]
+    cmds:
+      - ssh {{.LAN_HOST}} 'install -d /srv/sites/__APP__'
+      # --delete is right here: /srv/sites/__APP__ holds only this site's build output.
+      - rsync -az --delete __DIST__/ {{.LAN_HOST}}:/srv/sites/__APP__/
+      - scp -q deploy/warmachine/__APP__.caddy {{.LAN_HOST}}:/srv/caddy/sites/__APP__.caddy
+      - ssh {{.LAN_HOST}} 'docker exec caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 && docker exec caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null'
+      - task: lan:check
+
+  lan:check:
+    desc: Check that __APP__ is served on warmachine
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    cmds:
+      # Caddy's catch-all returns 404 for unknown hosts, so a 200 with HTML means the route works.
+      - |
+        curl -fsS http://{{.LAN_URL}}/ | grep -qi '<html' \
+          && echo "up at http://{{.LAN_URL}}/" \
+          || { echo "__APP__ is not being served" >&2; exit 1; }

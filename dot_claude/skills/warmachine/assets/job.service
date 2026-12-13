@@ -1,0 +1,21 @@
+# One-shot work for __APP__ (e.g. backup, daily import); fired by __APP__-__JOB__.timer.
+[Unit]
+Description=__APP__ __JOB__
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+ExecStart=/srv/apps/__APP__/__APP__ __JOB_ARGS__
+Environment=__DATA_VAR__=/srv/data/__APP__
+EnvironmentFile=-/srv/apps/__APP__/env
+TimeoutStartSec=30min
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/data/__APP__ /srv/backups/__APP__
+# For a compose app, run inside the container instead:
+#   ExecStart=/usr/bin/docker exec __APP__ <command>
+# (and drop User/Protect* lines; deploy is in the docker group, but keep User=deploy).

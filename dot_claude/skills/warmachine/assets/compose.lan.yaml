@@ -1,0 +1,29 @@
+# warmachine overrides for the project's compose file. Used by `task lan:deploy` as:
+#   docker compose -f <base compose file> -f deploy/warmachine/compose.lan.yaml -p __APP__ up -d --build
+# Replace __SERVICE__ with the service name in the base file.
+services:
+  __SERVICE__:
+    container_name: __APP__
+    # No host port unless a native service on the host must reach it; then loopback only:
+    #   ports: !override ["127.0.0.1:__PORT__:__CONTAINER_PORT__"]
+    ports: !override []
+    # A host directory instead of a named volume, so sqlite3_rsync over ssh can reach the
+    # data. Check the image's user is uid 1000 (= deploy), or files end up unwritable.
+    volumes: !override
+      - /srv/data/__APP__:__CONTAINER_DATA_DIR__
+    # Keys written by `task lan:secrets`.
+    env_file:
+      - path: .env
+        required: false
+    # Native services on the host are at host.docker.internal:<port>, e.g.
+    #   environment: { MOVIECATALOG_URL: http://host.docker.internal:8101 }
+    environment: {}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - caddy
+
+networks:
+  caddy:
+    external: true

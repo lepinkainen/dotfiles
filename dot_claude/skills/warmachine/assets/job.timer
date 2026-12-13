@@ -1,0 +1,11 @@
+[Unit]
+Description=Run __APP__ __JOB__ __WHEN__
+
+[Timer]
+# Explicit timezone so the VM's clock zone doesn't matter.
+OnCalendar=*-*-* 03:00:00 Europe/Helsinki
+# Catch up a run missed while the VM was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

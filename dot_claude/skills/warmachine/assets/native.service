@@ -1,0 +1,28 @@
+# __APP__ on warmachine. Installed by `task lan:deploy` to /etc/systemd/system/__APP__.service.
+# Runs as deploy so sqlite3_rsync over `ssh warmachine` (also deploy) can reach the data.
+[Unit]
+Description=__APP__
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=deploy
+Group=deploy
+ExecStart=/srv/apps/__APP__/__APP__ __ARGS__
+WorkingDirectory=/srv/data/__APP__
+# Listen address/port and data dir: use the app's own env var names.
+Environment=__ADDR_VAR__=:__PORT__
+Environment=__DATA_VAR__=/srv/data/__APP__
+# API keys, written by `task lan:secrets` (optional file).
+EnvironmentFile=-/srv/apps/__APP__/env
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/data/__APP__
+
+[Install]
+WantedBy=multi-user.target

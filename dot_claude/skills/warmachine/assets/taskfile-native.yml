@@ -1,0 +1,101 @@
+# Tasks for a native (systemd) app on warmachine. Merge into the project's Taskfile.yml.
+# Proven in ~/projects/moviecatalog. Placeholders: __APP__, __BUILD_TASK__ (a task that
+# cross-compiles to __BINARY__, e.g. CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build),
+# __HEALTH_PATH__ (a cheap GET that returns 200), __DB__, __MAIN_TABLE__, __FILES_DIR__.
+
+# LAN_DOMAIN (private) comes from the project's gitignored .env.
+dotenv: ['.env']
+
+vars:
+  LAN_HOST: warmachine
+  LAN_URL: __APP__.{{.LAN_DOMAIN}}
+
+tasks:
+  # Deploys ship code only; the database moves only through db:push / db:pull.
+  lan:deploy:
+    desc: Build the Linux binary and install it as a systemd service on warmachine (code only, never data)
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    deps: [__BUILD_TASK__]
+    cmds:
+      - ssh {{.LAN_HOST}} 'sudo install -d -o deploy -g deploy /srv/apps/__APP__ /srv/data/__APP__ /srv/backups/__APP__'
+      # Upload beside the old binary and rename, so the running service never sees a half-written file.
+      - rsync -az __BINARY__ {{.LAN_HOST}}:/srv/apps/__APP__/__APP__.new
+      - rsync -az deploy/warmachine/ {{.LAN_HOST}}:/srv/apps/__APP__/units/
+      - |
+        ssh {{.LAN_HOST}} 'set -e
+          cd /srv/apps/__APP__
+          mv __APP__.new __APP__
+          sudo install -m 644 units/*.service /etc/systemd/system/
+          ls units/*.timer >/dev/null 2>&1 && sudo install -m 644 units/*.timer /etc/systemd/system/
+          install -m 644 units/__APP__.caddy /srv/caddy/sites/__APP__.caddy
+          sudo systemctl daemon-reload
+          sudo systemctl enable --quiet __APP__.service
+          sudo systemctl restart __APP__.service
+          for t in units/*.timer; do [ -e "$t" ] || continue; sudo systemctl enable --now --quiet "$(basename "$t")"; done
+          docker exec caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1
+          docker exec caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null'
+      - task: lan:check
+
+  lan:check:
+    desc: Check that __APP__ answers on warmachine through Caddy
+    preconditions:
+      - sh: '[ -n "$LAN_DOMAIN" ]'
+        msg: "LAN_DOMAIN is not set: copy it from ~/.config/warmachine/env into .env (gitignored)"
+    cmds:
+      - |
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          curl -fsS -o /dev/null http://{{.LAN_URL}}__HEALTH_PATH__ && { echo "up at http://{{.LAN_URL}}/"; exit 0; }
+          sleep 1
+        done
+        echo "__APP__ is not answering; see task lan:logs" >&2; exit 1
+
+  # Variant A: keys from 1Password (op.env with op:// references). Needs the user to approve op.
+  lan:secrets:
+    desc: Write the API keys from 1Password (op.env) to warmachine and restart the service
+    cmds:
+      - |
+        set -euo pipefail
+        keys=$(op run --env-file=op.env --no-masking -- env | grep -E '^(__KEY_A__|__KEY_B__)=.') \
+          || { echo "could not read the keys from 1Password (approve the op prompt and retry)" >&2; exit 1; }
+        [ "$(printf '%s\n' "$keys" | wc -l | tr -d ' ')" = 2 ] || { echo "expected __KEY_A__ and __KEY_B__" >&2; exit 1; }
+        printf '%s\n' "$keys" | ssh {{.LAN_HOST}} 'umask 077; cat > /srv/apps/__APP__/env && sudo systemctl restart __APP__.service && echo "keys installed: $(cut -d= -f1 /srv/apps/__APP__/env | tr "\n" " ")"'
+
+  # Variant B (instead of A): keys from .envrc. No prompt needed.
+  #   keys=$(bash -c 'set -a; . ./.envrc; printf "__KEY_A__=%s\n__KEY_B__=%s\n" "${__KEY_A__:-}" "${__KEY_B__:-}"')
+  #   then the same checks (each line must match '^KEY=.') and the same ssh write.
+
+  lan:logs:
+    desc: Follow the service log on warmachine
+    cmds:
+      - ssh -t {{.LAN_HOST}} 'journalctl -u __APP__ -f -n 50'
+
+  db:push:
+    desc: "Seed warmachine with the local database and files (refuses if the server already has data; FORCE=1 overrides)"
+    cmds:
+      - |
+        set -eu
+        remote=$(ssh {{.LAN_HOST}} 'f=/srv/data/__APP__/__DB__; [ -f "$f" ] && sqlite3 -init /dev/null -batch -readonly "$f" "SELECT count(*) FROM __MAIN_TABLE__" 2>/dev/null || echo 0')
+        if [ "$remote" != 0 ] && [ "${FORCE:-}" != 1 ]; then
+          echo "warmachine already has $remote rows: it is production now. Use db:pull, or FORCE=1 to overwrite it." >&2
+          exit 1
+        fi
+        ssh {{.LAN_HOST}} 'sudo install -d -o deploy -g deploy /srv/data/__APP__; sudo systemctl stop __APP__.service 2>/dev/null || true'
+        trap "ssh {{.LAN_HOST}} 'sudo systemctl start __APP__.service 2>/dev/null || true'" EXIT
+        mise exec -- sqlite3_rsync data/__DB__ {{.LAN_HOST}}:/srv/data/__APP__/__DB__
+        rsync -a --delete data/__FILES_DIR__/ {{.LAN_HOST}}:/srv/data/__APP__/__FILES_DIR__/
+        echo "pushed $(mise exec -- sqlite3 -init /dev/null -batch -readonly data/__DB__ 'SELECT count(*) FROM __MAIN_TABLE__') rows"
+
+  db:pull:
+    desc: Replace the local database and files with warmachine's (stop the local dev server first; keeps data/__DB_STEM__.pre-pull.db)
+    cmds:
+      - |
+        set -eu
+        if [ -f data/__DB__ ]; then
+          rm -f data/__DB_STEM__.pre-pull.db
+          mise exec -- sqlite3 -init /dev/null data/__DB__ ".backup data/__DB_STEM__.pre-pull.db"
+        fi
+        mise exec -- sqlite3_rsync {{.LAN_HOST}}:/srv/data/__APP__/__DB__ data/__DB__
+        rsync -a --delete {{.LAN_HOST}}:/srv/data/__APP__/__FILES_DIR__/ data/__FILES_DIR__/
+        echo "pulled $(mise exec -- sqlite3 -init /dev/null -batch -readonly data/__DB__ 'SELECT count(*) FROM __MAIN_TABLE__') rows"

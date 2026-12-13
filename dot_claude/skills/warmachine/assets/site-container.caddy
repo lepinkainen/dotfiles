@@ -1,0 +1,4 @@
+# The container must be on the external "caddy" network (see compose.lan.yaml).
+http://__APP__.{$LAN_DOMAIN}, http://__APP__.192-168-1-134.sslip.io {
+	reverse_proxy __APP__:__CONTAINER_PORT__
+}
