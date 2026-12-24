@@ -1,0 +1,1 @@
+rex.unbind("cmd+w")
