@@ -1,0 +1,11 @@
+{{- with $rex := includeTemplate "rex-path" . -}}
+#!/bin/sh
+set -- --agent opencode
+if grep -q 'rex' "$HOME/.claude/settings.json" 2>/dev/null; then
+    set -- "$@" --agent claude
+fi
+if grep -q 'rex' "$HOME/.codex/hooks.json" 2>/dev/null; then
+    set -- "$@" --agent codex
+fi
+exec {{ $rex | quote }} skill setup "$@" --session-naming=false
+{{ end -}}

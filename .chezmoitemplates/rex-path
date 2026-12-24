@@ -1,0 +1,5 @@
+{{- $rex := lookPath "rex" -}}
+{{- if and (not $rex) (eq .chezmoi.os "darwin") -}}
+  {{- $rex = lookPath (joinPath .chezmoi.homeDir "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex") -}}
+{{- end -}}
+{{- $rex -}}

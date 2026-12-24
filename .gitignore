@@ -16,7 +16,8 @@ Thumbs.db
 
 # Chezmoi files
 .chezmoiroot
-.chezmoitemplates
+.chezmoitemplates/*
+!.chezmoitemplates/rex-path
 .chezmoiversion
 
 # Logs and databases

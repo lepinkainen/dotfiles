@@ -5,6 +5,10 @@ key
 mise-poc
 mise-poc/**
 
+{{ if not (includeTemplate "rex-path" .) -}}
+.config/opencode/cli.json
+{{ end -}}
+
 {{ if not (lookPath "kwin_wayland") -}}
 .config/systemd/user/obsidian-daily-note.service
 .local/share/kwin
