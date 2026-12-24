@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a release from Conventional Commits history — generate or update the changelog, decide the semver bump, update version files, and create an annotated git tag. Use this skill whenever the user says "cut a release", "make a release", "prepare a release", "bump the version", "tag a version", "update the changelog", or asks "what should the next version be". Also use it when the user names a specific version to release ("release v1.4.0").
+description: Cut a release from Conventional Commits history — generate or update the changelog, decide the next version (CalVer for interactive apps, SemVer bump for libraries), update version files, and create an annotated git tag. Use this skill whenever the user says "cut a release", "make a release", "prepare a release", "bump the version", "tag a version", "update the changelog", or asks "what should the next version be". Also use it when the user names a specific version to release ("release v1.4.0").
 version: 1.0.0
 ---
 
@@ -20,9 +20,17 @@ git status --short                    # tree must be clean before releasing
 
 If the working tree is dirty, stop and tell the user — a release must be cut from committed state. If there are no commits since the last tag, report that and stop.
 
-### 2. Decide the bump
+### 2. Decide the next version
 
-Classify the commits in the range:
+First pick the scheme. The rule (from `llm-shared/project_tech_stack.md` → Versioning) is by audience:
+
+- **Interactive application** (CLI, TUI, desktop/mobile app, web UI, bot): **CalVer**, `YYYY.M.MICRO`, unpadded. Version is today's year and month; `MICRO` is 0 unless a tag for this month already exists, then the next integer. Commit types still decide the changelog sections, not the number.
+- **Library** (imported or depended on by other code): **SemVer**, bump decided from commits as below.
+- **Go exception**: if the project is installed with `go install`, Go's module major-version rule rejects CalVer tags, so use SemVer even for an interactive app. Goreleaser-only distribution is fine with CalVer.
+
+The existing tags tell you which scheme the project is on (`v2026.3.1` vs `v1.4.0`). A project switching from SemVer to CalVer just takes today's CalVer version; every CalVer tag sorts above any `0.x`/`1.x` tag. If the scheme is unclear from the tags and the project type, ask.
+
+For SemVer projects, classify the commits in the range:
 
 - Any `!` suffix or `BREAKING CHANGE:` footer → **major**
 - Else any `feat` → **minor**
@@ -47,7 +55,7 @@ Otherwise create/update `CHANGELOG.md` in Keep a Changelog style:
 - connection pool exhaustion under load (db)
 ```
 
-Map types: `feat` → Added, `fix` → Fixed, `perf` → Changed (performance), breaking → its own **Breaking changes** section at the top. Skip `chore`/`ci`/`test` noise unless user-visible. Write entries for humans reading release notes — expand terse commit subjects when the diff makes the impact clearer, don't just paste subjects verbatim.
+Map types: `feat` → Added, `fix` → Fixed, `perf` → Changed (performance), breaking → its own **Breaking changes** section at the top. The Breaking changes section matters most on CalVer projects, where the version number carries no compatibility signal. Skip `chore`/`ci`/`test` noise unless user-visible. Write entries for humans reading release notes — expand terse commit subjects when the diff makes the impact clearer, don't just paste subjects verbatim.
 
 ### 4. Update version files
 
