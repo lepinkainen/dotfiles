@@ -10,7 +10,7 @@ The build is failing. Run the build and fix each of the reported build, test, an
 
 ## Process
 
-1. Find the repo's real commands: Makefile/justfile targets, CI config, `CLAUDE.md`, or ecosystem defaults (`go build ./... && go test ./... && go vet ./...`, `uv run pytest` + linter, `npm run build && npm test`).
+1. Find the repo's real commands: Makefile/justfile targets, CI config, `AGENTS.md`, `CLAUDE.md`, or ecosystem defaults (`go build ./... && go test ./... && go vet ./...`, `uv run pytest` + linter, `npm run build && npm test`).
 2. Run them and collect **all** errors before fixing — errors often share one root cause (a changed signature, a missing import); fixing the root beats whack-a-mole on each symptom.
 3. Fix, re-run, repeat. Prefer the smallest change that restores correctness.
 4. Do not silence errors to get to green: no deleting failing tests, no `//nolint` / `# type: ignore` / `@ts-ignore` blankets, no loosening compiler or linter config. If a test fails because the *test* is genuinely outdated relative to intended behavior, updating it is fine — say so in the report. If intended behavior is unclear, stop and ask.

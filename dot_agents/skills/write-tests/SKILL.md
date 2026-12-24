@@ -16,7 +16,7 @@ Before writing anything, find how this repo tests:
 
 - Locate existing tests near the target code (`*_test.go`, `test_*.py`, `*.test.ts`, `tests/` dir).
 - Read one or two of them fully. Match their framework, helpers, fixtures, naming, and assertion style — a test that looks foreign to the codebase will be rewritten or deleted by the next maintainer.
-- Find the test command: Makefile/justfile targets, `CLAUDE.md`, CI config, or defaults (`go test ./...`, `uv run pytest`, `npm test`).
+- Find the test command: Makefile/justfile targets, `AGENTS.md`, `CLAUDE.md`, CI config, or defaults (`go test ./...`, `uv run pytest`, `npm test`).
 
 If the repo has no tests at all, pick the ecosystem default (Go stdlib `testing` with table-driven tests, `pytest`, `vitest`/built-in runner) and say so in the report.
 

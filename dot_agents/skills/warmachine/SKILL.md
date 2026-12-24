@@ -68,7 +68,7 @@ Work through these in order. The templates in `assets/` are the starting point.
 They encode fixes for problems already hit once, so adapt them rather than
 writing from scratch.
 
-1. **Read the project first.** Look at its CLAUDE.md, README, Taskfile and any
+1. **Read the project first.** Look at its AGENTS.md, CLAUDE.md, README, Taskfile and any
    Dockerfile or compose file. Find out the listen address and port setting, the
    data directory, the env vars it reads, any background or scheduled work, and
    which other apps it talks to. Don't guess these: a wrong data path silently

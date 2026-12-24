@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+mkdir -p "$HOME/.claude/skills"
+cd "$HOME/.claude/skills"
+for name in \
+{{ range glob (joinPath .chezmoi.sourceDir "dot_agents/skills/*/SKILL.md") -}}
+    {{ base (dir .) | quote }} \
+{{ end -}}
+; do
+    target="../../.agents/skills/$name"
+    [ -f "$target/SKILL.md" ] || continue
+    if [ -L "$name" ] && [ "$(readlink "$name")" = "$target" ]; then
+        continue
+    fi
+    if [ -e "$name" ] || [ -L "$name" ]; then
+        echo "Leaving existing Claude skill untouched: $name" >&2
+        continue
+    fi
+    ln -s "$target" "$name"
+done
