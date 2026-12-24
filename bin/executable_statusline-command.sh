@@ -59,22 +59,5 @@ if [ -n "$used" ]; then
   ctx=" \033[${color}m[${bar}]\033[0m ${pct}%"
 fi
 
-# Caveman mode badge
-caveman=""
-CAVEMAN_FLAG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.caveman-active"
-if [ ! -L "$CAVEMAN_FLAG" ] && [ -f "$CAVEMAN_FLAG" ]; then
-  cmode=$(head -c 64 "$CAVEMAN_FLAG" 2>/dev/null | tr -d '\n\r' | tr '[:upper:]' '[:lower:]')
-  cmode=$(printf '%s' "$cmode" | tr -cd 'a-z0-9-')
-  case "$cmode" in
-    off|lite|full|ultra|wenyan-lite|wenyan|wenyan-full|wenyan-ultra|commit|review|compress)
-      if [ -z "$cmode" ] || [ "$cmode" = "full" ]; then
-        caveman=" \033[38;5;172m[CAVEMAN]\033[0m"
-      else
-        caveman=" \033[38;5;172m[CAVEMAN:$(printf '%s' "$cmode" | tr '[:lower:]' '[:upper:]')]\033[0m"
-      fi
-      ;;
-  esac
-fi
-
-printf "\033[0;32m%s\033[0m\033[0;34m%s\033[0m\033[0;33m%s\033[0m \033[0;37m%s\033[0m%b%b" \
-  "$ssh_info" "$display_dir" "$git_info" "$model" "$ctx" "$caveman"
+printf "\033[0;32m%s\033[0m\033[0;34m%s\033[0m\033[0;33m%s\033[0m \033[0;37m%s\033[0m%b" \
+  "$ssh_info" "$display_dir" "$git_info" "$model" "$ctx"
