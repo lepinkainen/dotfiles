@@ -1,8 +1,16 @@
 {
-  "zoom": 1.0,
+  "zoom": 1,
   "sounds": {
     "enabled": true
   },
-  "minimum_contrast": 1.0,
-  "theme": "tokyo-night"
+  "minimum_contrast": 1,
+  "theme": "tokyo-night",
+  "layouts": {
+    "main": {
+      "pane_gaps": "4",
+      "sidebar_button": "rail",
+      "space_marks": "letter",
+      "helpers": "show"
+    }
+  }
 }
