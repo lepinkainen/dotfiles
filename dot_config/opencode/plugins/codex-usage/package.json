@@ -1,0 +1,7 @@
+{
+  "name": "codex-usage",
+  "type": "module",
+  "exports": {
+    "./tui": "./tui.ts"
+  }
+}

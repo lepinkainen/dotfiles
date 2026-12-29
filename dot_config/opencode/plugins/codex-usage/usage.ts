@@ -1,0 +1,93 @@
+import { spawn } from "node:child_process"
+import { createInterface } from "node:readline"
+
+type UsageWindow = {
+  windowDurationMins: number | null
+  usedPercent: number
+  resetsAt: number | null
+}
+
+export type Usage = { message: string; short?: number; weekly?: number }
+
+export function footerMeters(usage?: Usage) {
+  const meters = [{ label: "5h", left: usage?.short }]
+  if (usage?.weekly != null && usage.weekly <= 25) {
+    meters.push({ label: "7d", left: usage.weekly })
+  }
+  return meters.map(({ label, left }) => {
+    if (left == null) return { text: `${label} ░░░░░░░░ --%`, color: "#999ba2" }
+    const count = Math.round(Math.max(0, Math.min(100, left)) * 8 / 100)
+    const bar = "█".repeat(count) + "░".repeat(8 - count)
+    return {
+      text: `${label} ${bar} ${left}%`,
+      color: left > 50 ? "#94d59d" : left >= 20 ? "#ffca73" : "#ff7777",
+    }
+  })
+}
+
+function formatWindow(window: UsageWindow, fallback: string) {
+  const { windowDurationMins: mins, usedPercent, resetsAt } = window
+  if (!Number.isFinite(usedPercent)) throw new Error("Invalid Codex usage percentage")
+  const label = !mins ? fallback : mins % 60 ? `${mins}m` : `${mins / 60}h`
+  const reset = resetsAt == null ? "reset time unknown" : "resets " +
+    new Date(resetsAt * 1000).toLocaleString(undefined, {
+      weekday: "short", month: "short", day: "numeric",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    })
+  return `${label}: ${100 - usedPercent}% left, ${reset}`
+}
+
+export async function readUsage(signal: AbortSignal): Promise<Usage> {
+  signal.throwIfAborted()
+  const child = spawn("codex", ["app-server", "--stdio"], {
+    stdio: ["pipe", "pipe", "ignore"],
+  })
+  const lines = createInterface({ input: child.stdout })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
+  try {
+    return await new Promise<Usage>((resolve, reject) => {
+      child.once("error", (error) => reject(new Error(`Cannot start Codex: ${error.message}`)))
+      child.stdin.once("error", reject)
+      lines.once("error", reject)
+      lines.once("close", () => reject(new Error("Codex closed without returning limits")))
+      cancel = () => reject(signal.reason)
+      signal.addEventListener("abort", cancel, { once: true })
+      timer = setTimeout(() => reject(new Error("Codex did not respond within 15s")), 15000)
+
+      const send = (request: object) => child.stdin.write(JSON.stringify(request) + "\n")
+      lines.on("line", (line) => {
+        try {
+          const response = JSON.parse(line)
+          if (response.id !== 1 && response.id !== 2) return
+          if (response.error) throw new Error(response.error.message || "Codex request failed")
+          if (response.id === 1) {
+            send({ method: "initialized" })
+            send({ id: 2, method: "account/rateLimits/read" })
+            return
+          }
+          const limits = response.result?.rateLimits
+          const rows = []
+          if (limits?.primary) rows.push(formatWindow(limits.primary, "Primary"))
+          if (limits?.secondary) rows.push(formatWindow(limits.secondary, "Secondary"))
+          if (!rows.length) throw new Error("No subscription limits returned. Check `codex login status`.")
+          const windows: UsageWindow[] = [limits.primary, limits.secondary].filter(Boolean)
+          const remaining = (minutes: number) => {
+            const window = windows.find(w => w.windowDurationMins === minutes)
+            return window && 100 - window.usedPercent
+          }
+          resolve({ message: rows.join("\n"), short: remaining(300), weekly: remaining(10080) })
+        } catch (error) {
+          reject(error)
+        }
+      })
+      send({ id: 1, method: "initialize", params: { clientInfo: { name: "usage", version: "1" } } })
+    })
+  } finally {
+    clearTimeout(timer)
+    if (cancel) signal.removeEventListener("abort", cancel)
+    lines.close()
+    child.stdin.end()
+    child.kill()
+  }
+}
