@@ -3,18 +3,19 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { footer } from "./footer.tsx"
 import { readUsage, type Usage } from "./usage.ts"
 
+const activeInterval = 5 * 60_000
+const maxIdleInterval = 60 * 60_000
+
 export default Plugin.define({
   id: "codex-usage",
   setup(context) {
     const lifetime = new AbortController()
     const [usage, setUsage] = createSignal<Usage>()
     let pending: Promise<Usage> | undefined
-    let lastRead = 0
     let busy = false
 
     function refresh() {
       if (pending) return pending
-      lastRead = Date.now()
       pending = readUsage(lifetime.signal)
         .then(result => {
           setUsage(result)
@@ -42,14 +43,47 @@ export default Plugin.define({
     })
     createEffect(() => {
       if (!subscribed()) return
+      let timer: ReturnType<typeof setTimeout>
+      let interval = activeInterval
+
+      function currentSession() {
+        const route = context.ui.router.current()
+        return route.type === "session" ? route.sessionID : undefined
+      }
+
+      function running() {
+        const id = currentSession()
+        return id !== undefined && context.data.session.status(id) === "running"
+      }
+
+      function schedule(delay: number) {
+        clearTimeout(timer)
+        interval = delay
+        timer = setTimeout(() => {
+          updateFooter()
+          schedule(running() ? activeInterval : Math.min(delay * 2, maxIdleInterval))
+        }, delay)
+      }
+
+      function finished(event: { data: { sessionID: string } }) {
+        if (event.data.sessionID !== currentSession()) return
+        updateFooter()
+        schedule(activeInterval)
+      }
+
       updateFooter()
-      const timer = setInterval(updateFooter, 5 * 60_000)
-      const unsubscribe = context.data.on("session.execution.succeeded", () => {
-        if (Date.now() - lastRead >= 60_000) updateFooter()
+      schedule(activeInterval)
+      createEffect(() => {
+        if (running() && interval > activeInterval) schedule(activeInterval)
       })
+      const unsubscribe = [
+        context.data.on("session.execution.succeeded", finished),
+        context.data.on("session.execution.failed", finished),
+        context.data.on("session.execution.interrupted", finished),
+      ]
       onCleanup(() => {
-        clearInterval(timer)
-        unsubscribe()
+        clearTimeout(timer)
+        for (const stop of unsubscribe) stop()
       })
     })
 
