@@ -7,19 +7,28 @@ type UsageWindow = {
   resetsAt: number | null
 }
 
-export type Usage = { message: string; short?: number; weekly?: number }
+export type Usage = { message: string; short?: UsageWindow; weekly?: UsageWindow }
 
-export function footerMeters(usage?: Usage) {
-  const meters = [{ label: "5h", left: usage?.short }]
-  if (usage?.weekly != null && usage.weekly <= 25) {
-    meters.push({ label: "7d", left: usage.weekly })
+function resetCountdown(resetsAt: number | null, now: number) {
+  if (resetsAt == null) return ""
+  const minutes = (resetsAt * 1000 - now) / 60_000
+  if (!(minutes > 0)) return ""
+  return minutes >= 60 ? ` ↻ ${Math.floor(minutes / 60)}h` : ` ↻ ${Math.ceil(minutes)}m`
+}
+
+export function footerMeters(usage?: Usage, now = Date.now()) {
+  const meters = [{ label: "5h", window: usage?.short }]
+  if (usage?.weekly && usage.weekly.usedPercent >= 75) {
+    meters.push({ label: "7d", window: usage.weekly })
   }
-  return meters.map(({ label, left }) => {
-    if (left == null) return { text: `${label} ░░░░░░░░ --%`, color: "#999ba2" }
+  return meters.map(({ label, window }) => {
+    if (!window) return { text: `${label} ░░░░░░░░ --%`, color: "#999ba2" }
+    const left = 100 - window.usedPercent
+    const countdown = left <= 50 ? resetCountdown(window.resetsAt, now) : ""
     const count = Math.round(Math.max(0, Math.min(100, left)) * 8 / 100)
     const bar = "█".repeat(count) + "░".repeat(8 - count)
     return {
-      text: `${label} ${bar} ${left}%`,
+      text: `${label} ${bar} ${left}%${countdown}`,
       color: left > 50 ? "#94d59d" : left >= 20 ? "#ffca73" : "#ff7777",
     }
   })
@@ -72,11 +81,11 @@ export async function readUsage(signal: AbortSignal): Promise<Usage> {
           if (limits?.secondary) rows.push(formatWindow(limits.secondary, "Secondary"))
           if (!rows.length) throw new Error("No subscription limits returned. Check `codex login status`.")
           const windows: UsageWindow[] = [limits.primary, limits.secondary].filter(Boolean)
-          const remaining = (minutes: number) => {
-            const window = windows.find(w => w.windowDurationMins === minutes)
-            return window && 100 - window.usedPercent
-          }
-          resolve({ message: rows.join("\n"), short: remaining(300), weekly: remaining(10080) })
+          resolve({
+            message: rows.join("\n"),
+            short: windows.find(w => w.windowDurationMins === 300),
+            weekly: windows.find(w => w.windowDurationMins === 10080),
+          })
         } catch (error) {
           reject(error)
         }
