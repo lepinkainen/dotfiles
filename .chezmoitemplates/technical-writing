@@ -1,0 +1,6 @@
+## Documentation
+
+- Use `technical-writing` for substantial documentation changes and audits. For small edits, apply these rules directly.
+- Follow ISO 24495-1 plain-language principles: make information relevant, findable, understandable and usable. Lead with the reader's task, use descriptive headings and cut filler. Put warnings before risky steps and explain how to verify success.
+- Verify commands, defaults and behaviour against the project. Preserve exact identifiers, conditions, exceptions and uncertainty.
+- `ai-docs/` is exclusively for agents. Record concise, searchable facts, invariants, rationale, source paths and validation commands. Keep everything humans need in human-facing docs. Never send humans to `ai-docs/` or require them to read it.

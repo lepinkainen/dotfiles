@@ -1,0 +1,6 @@
+# Tools
+
+- When a project needs a tool that is not installed globally, install it with mise (`mise use <tool>` in the project, which records it in the project's `mise.toml`) instead of Homebrew, `go install`, `npm -g` or similar.
+- Call such tools through `mise exec -- <tool>` in task runners and scripts, so they work in shells where mise is not activated.
+
+{{ includeTemplate "technical-writing" . | trim }}

@@ -18,6 +18,7 @@ Thumbs.db
 .chezmoiroot
 .chezmoitemplates/*
 !.chezmoitemplates/rex-path
+!.chezmoitemplates/technical-writing
 .chezmoiversion
 
 # Logs and databases
