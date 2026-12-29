@@ -1,0 +1,16 @@
+#!/bin/sh
+exec jq -Rs -j '
+  . as $original
+  | (if length == 0 then {} else fromjson end) as $config
+  | "opencode-openrouter-budget" as $name
+  | ($name + "@0.7.0") as $pin
+  | def package: if type == "object" then .package else . end;
+    def matches_plugin:
+      package | . == $name or startswith($name + "@");
+  $config
+  | .plugins |= ((. // []) |
+      if any(.[]; matches_plugin) then
+        map(if matches_plugin then package = $pin else . end)
+      else . + [$pin] end)
+  | if . == $config then $original else (tojson + "\n") end
+'
