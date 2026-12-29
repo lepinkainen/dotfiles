@@ -3,5 +3,5 @@
   "experimental": {
     "terminal-results": true
   },
-  "plugins": ["@dukelog/opencode-osc7577@0.1.4"]
+  "plugins": ["@dukelog/opencode-osc7577@0.1.4", "./plugins/codex-usage"]
 }
