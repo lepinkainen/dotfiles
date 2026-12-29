@@ -1,12 +1,14 @@
-import { For } from "solid-js"
+import { For, Show } from "solid-js"
 import { footerMeters, type Usage } from "./usage.ts"
 
-export function footer(usage: () => Usage | undefined) {
+export function footer(usage: () => Usage | undefined, subscribed: () => boolean) {
   return (
-    <box flexDirection="row" gap={2}>
-      <For each={footerMeters(usage())}>
-        {meter => <text fg={meter.color}>{meter.text}</text>}
-      </For>
-    </box>
+    <Show when={subscribed()}>
+      <box flexDirection="row" gap={2}>
+        <For each={footerMeters(usage())}>
+          {meter => <text fg={meter.color}>{meter.text}</text>}
+        </For>
+      </box>
+    </Show>
   )
 }

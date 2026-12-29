@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { createSignal } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { footer } from "./footer.tsx"
 import { readUsage, type Usage } from "./usage.ts"
 
@@ -28,14 +28,29 @@ export default Plugin.define({
       void refresh().catch(() => setUsage(undefined))
     }
 
+    const subscribed = createMemo(() => {
+      if (context.ui.model.current()?.providerID !== "openai") return false
+      const location = context.location ?? context.data.location.default()
+      const openai = context.data.location.integration.list(location)?.find(i => i.id === "openai")
+      if (!openai?.connections.length || openai.experimental?.status) return false
+      return openai.connections.every(c => c.type === "credential" && c.method === "oauth" && !c.status)
+    })
+
     const removeFooter = context.ui.slot({
       append: "prompt.footer.status",
-      render: () => footer(usage),
+      render: () => footer(usage, subscribed),
     })
-    updateFooter()
-    const timer = setInterval(updateFooter, 5 * 60_000)
-    const unsubscribe = context.data.on("session.execution.succeeded", () => {
-      if (Date.now() - lastRead >= 60_000) updateFooter()
+    createEffect(() => {
+      if (!subscribed()) return
+      updateFooter()
+      const timer = setInterval(updateFooter, 5 * 60_000)
+      const unsubscribe = context.data.on("session.execution.succeeded", () => {
+        if (Date.now() - lastRead >= 60_000) updateFooter()
+      })
+      onCleanup(() => {
+        clearInterval(timer)
+        unsubscribe()
+      })
     })
 
     async function showUsage() {
@@ -70,8 +85,6 @@ export default Plugin.define({
       }],
     }))
     return () => {
-      clearInterval(timer)
-      unsubscribe()
       lifetime.abort()
       removeFooter()
     }
