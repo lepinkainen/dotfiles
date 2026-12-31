@@ -1,15 +1,25 @@
 #!/bin/sh
 set -eu
 
-mkdir -p "$HOME/.claude/skills"
+commands="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/commands"
+mkdir -p "$HOME/.claude/skills" "$commands"
 cd "$HOME/.claude/skills"
-for name in \
-{{ range glob (joinPath .chezmoi.sourceDir "dot_agents/skills/*/SKILL.md") -}}
-    {{ base (dir .) | quote }} \
-{{ end -}}
-; do
+
+wrapper() {
+    printf '%s\n' '---' "description: Run the shared $1 skill" '---' \
+        "Load and follow the \`$1\` skill for the current repository."
+}
+
+set --{{ range glob (joinPath .chezmoi.sourceDir "dot_agents/skills/*/SKILL.md") }} {{ base (dir .) | quote }}{{ end }}
+for name do
     target="../../.agents/skills/$name"
     [ -f "$target/SKILL.md" ] || continue
+    command_file="$commands/$name.md"
+    if [ ! -e "$command_file" ] && [ ! -L "$command_file" ]; then
+        wrapper "$name" > "$command_file"
+    elif [ -L "$command_file" ] || [ ! -f "$command_file" ] || ! wrapper "$name" | cmp -s - "$command_file"; then
+        echo "Leaving existing OpenCode command untouched: $name" >&2
+    fi
     if [ -L "$name" ] && [ "$(readlink "$name")" = "$target" ]; then
         continue
     fi
@@ -18,4 +28,18 @@ for name in \
         continue
     fi
     ln -s "$target" "$name"
+done
+
+for file in "$commands"/*.md; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    name=${file##*/}
+    name=${name%.md}
+    for managed do
+        if [ "$managed" = "$name" ]; then
+            continue 2
+        fi
+    done
+    if wrapper "$name" | cmp -s - "$file"; then
+        rm "$file"
+    fi
 done
