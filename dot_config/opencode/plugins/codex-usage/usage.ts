@@ -9,6 +9,12 @@ type UsageWindow = {
 
 export type Usage = { message: string; short?: UsageWindow; weekly?: UsageWindow }
 
+export class CodexAuthError extends Error {
+  constructor() {
+    super("Codex sign-in required (401). Run `codex login`, then /codex-usage.")
+  }
+}
+
 function resetCountdown(resetsAt: number | null, now: number) {
   if (resetsAt == null) return ""
   const minutes = (resetsAt * 1000 - now) / 60_000
@@ -16,7 +22,10 @@ function resetCountdown(resetsAt: number | null, now: number) {
   return minutes >= 60 ? ` ↻ ${Math.floor(minutes / 60)}h` : ` ↻ ${Math.ceil(minutes)}m`
 }
 
-export function footerMeters(usage?: Usage, now = Date.now()) {
+export function footerMeters(usage?: Usage | CodexAuthError, now = Date.now()) {
+  if (usage instanceof CodexAuthError) {
+    return [{ text: "Codex: run `codex login`", color: "#ffca73" }]
+  }
   const meters = [{ label: "5h", window: usage?.short }]
   if (usage?.weekly && usage.weekly.usedPercent >= 75) {
     meters.push({ label: "7d", window: usage.weekly })
@@ -69,7 +78,14 @@ export async function readUsage(signal: AbortSignal): Promise<Usage> {
         try {
           const response = JSON.parse(line)
           if (response.id !== 1 && response.id !== 2) return
-          if (response.error) throw new Error(response.error.message || "Codex request failed")
+          if (response.error) {
+            const { code, message, data } = response.error
+            if (Number(code) === 401 || Number(data?.status) === 401 ||
+                data?.code === "token_expired" || /\b(?:401|token_expired)\b/i.test(message ?? "")) {
+              throw new CodexAuthError()
+            }
+            throw new Error(message || "Codex request failed")
+          }
           if (response.id === 1) {
             send({ method: "initialized" })
             send({ id: 2, method: "account/rateLimits/read" })

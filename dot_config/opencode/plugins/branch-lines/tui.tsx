@@ -1,9 +1,60 @@
 import { execFile } from "node:child_process"
+import { watch, type FSWatcher } from "node:fs"
+import { join } from "node:path"
 import { promisify } from "node:util"
 import { Plugin } from "@opencode/plugin/tui"
-import { createResource, Index, onCleanup, Show } from "solid-js"
+import { createEffect, createResource, Index, onCleanup, Show } from "solid-js"
 
 const run = promisify(execFile)
+
+function watchChanges(directory: string, loading: () => boolean, refresh: () => void) {
+  const watchers: FSWatcher[] = []
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function schedule() {
+    if (stopped) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (loading()) schedule()
+      else refresh()
+    }, 300)
+  }
+
+  function listen(path: string, recursive: boolean, relevant: (name: string) => boolean) {
+    try {
+      const watcher = watch(path, { recursive }, (_, name) => {
+        if (!name || relevant(name)) schedule()
+      })
+      watcher.on("error", () => watcher.close())
+      watchers.push(watcher)
+    } catch {
+      // The fallback poll also covers unavailable or unsupported watches.
+    }
+  }
+
+  void run("git", ["rev-parse", "--path-format=absolute", "--show-toplevel",
+    "--absolute-git-dir", "--git-common-dir"], { cwd: directory, timeout: 4000 })
+    .then(({ stdout }) => {
+      if (stopped) return
+      const [root, gitDir, commonDir] = stdout.split("\n")
+      listen(root, true, (name) => !/(^|\/)(\.git|node_modules|\.venv|__pycache__)(\/|$)/.test(name))
+      listen(gitDir, false, (name) => name === "HEAD" || name === "index" || name === "packed-refs")
+      listen(join(commonDir, "refs", "heads"), true, (name) => !name.endsWith(".lock"))
+      schedule()
+    })
+    .catch(() => {})
+
+  const fallback = setInterval(() => {
+    if (!loading()) refresh()
+  }, 60_000)
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    clearInterval(fallback)
+    for (const watcher of watchers) watcher.close()
+  }
+}
 
 async function gitStatus(directory: string) {
   const markers = new Map<string, string>()
@@ -21,12 +72,12 @@ async function gitStatus(directory: string) {
       if (/[RC]/.test(code)) i++
     }
   } catch {
-    // Keep the branch diff visible when local Git is unavailable.
+    // Keep the working diff visible when local Git is unavailable.
   }
   return markers
 }
 
-const branchMarker = { added: "A ", modified: "M ", deleted: "D " }
+const fallbackMarker = { added: "A ", modified: "M ", deleted: "D " }
 
 export default Plugin.define({
   id: "branch-lines",
@@ -56,7 +107,7 @@ export default Plugin.define({
 
             const { data } = await context.client.vcs.diff({
               location,
-              mode: "branch",
+              mode: "working",
               context: "0",
               untracked: "files",
             })
@@ -68,7 +119,7 @@ export default Plugin.define({
             }
             const markers = data.length ? await gitStatus(directory) : undefined
             const files = data.map(({ file, status, additions, deletions }) => ({
-              label: `${markers?.get(file) ?? (status ? branchMarker[status] : "  ")} ${file}`,
+              label: `${markers?.get(file) ?? (status ? fallbackMarker[status] : "  ")} ${file}`,
               added: additions,
               removed: deletions,
             }))
@@ -78,10 +129,10 @@ export default Plugin.define({
           }
         })
 
-        const timer = setInterval(() => {
-          if (!counts.loading) void refetch()
-        }, 5000)
-        onCleanup(() => clearInterval(timer))
+        createEffect(() => {
+          const cwd = directory()
+          if (cwd) onCleanup(watchChanges(cwd, () => counts.loading, () => void refetch()))
+        })
 
         return (
           <Show when={counts()}>

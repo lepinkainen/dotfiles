@@ -1,13 +1,13 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
-import { footerMeters, type Usage } from "./usage.ts"
+import { CodexAuthError, footerMeters, type Usage } from "./usage.ts"
 
-export function footer(usage: () => Usage | undefined, subscribed: () => boolean) {
+export function footer(usage: () => Usage | CodexAuthError | undefined, subscribed: () => boolean) {
   const [now, setNow] = createSignal(Date.now())
   createEffect(() => {
     if (!subscribed()) return
     const current = usage()
     setNow(Date.now())
-    if (!current) return
+    if (!current || current instanceof CodexAuthError) return
     const timer = setInterval(() => setNow(Date.now()), 60_000)
     onCleanup(() => clearInterval(timer))
   })

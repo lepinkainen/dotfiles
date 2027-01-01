@@ -1,0 +1,36 @@
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "experimental": {
+    "terminal-results": true
+  },
+  "plugins": [
+    "@dukelog/opencode-osc7577@0.1.4",
+    "./plugins/codex-usage"
+  ],
+  "tabs": {
+    "indicators": "status",
+    "layout": "horizontal",
+    "mode": "auto"
+  },
+  "diffs": {
+    "tree": true,
+    "single": false
+  },
+  "prompt": {
+    "image_preview": true
+  },
+  "terminal": {
+    "copy": "select"
+  },
+  "theme": {
+    "mode": "system"
+  },
+  "animations": true,
+  "session": {
+    "scrollbar": false,
+    "markdown": "rendered",
+    "image_preview": true,
+    "new_location": "launch",
+    "permissions": "prompt"
+  }
+}

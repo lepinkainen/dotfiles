@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { footer } from "./footer.tsx"
-import { readUsage, type Usage } from "./usage.ts"
+import { CodexAuthError, readUsage, type Usage } from "./usage.ts"
 
 const activeInterval = 5 * 60_000
 const maxIdleInterval = 60 * 60_000
@@ -10,7 +10,7 @@ export default Plugin.define({
   id: "codex-usage",
   setup(context) {
     const lifetime = new AbortController()
-    const [usage, setUsage] = createSignal<Usage>()
+    const [usage, setUsage] = createSignal<Usage | CodexAuthError>()
     let pending: Promise<Usage> | undefined
     let busy = false
 
@@ -21,12 +21,23 @@ export default Plugin.define({
           setUsage(result)
           return result
         })
+        .catch(error => {
+          if (!lifetime.signal.aborted && !(usage() instanceof CodexAuthError)) {
+            if (error instanceof CodexAuthError) {
+              setUsage(error)
+              if (!busy) context.ui.toast.show({ variant: "error", message: error.message })
+            } else {
+              setUsage(undefined)
+            }
+          }
+          throw error
+        })
         .finally(() => { pending = undefined })
       return pending
     }
 
     function updateFooter() {
-      void refresh().catch(() => setUsage(undefined))
+      void refresh().catch(() => {})
     }
 
     const subscribed = createMemo(() => {
